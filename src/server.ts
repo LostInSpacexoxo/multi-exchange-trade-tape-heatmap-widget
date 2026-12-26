@@ -38,17 +38,18 @@ function respond(res: ServerResponse, status: number, text: string, type = "text
   res.end(text);
 }
 
-export function createHeatmapHandler({
-  asset = "BTC",
-  intervalMs = 3000,
-  rateLimit = 60,
-  fetcher,
-}: ServerOptions = {}): RequestListener {
+export function createHeatmapHandler(options: ServerOptions = {}): RequestListener {
+  const allowedOptions = ["asset", "intervalMs", "rateLimit", "fetcher"];
+  if (Object.keys(options).some((key) => !allowedOptions.includes(key)))
+    throw new TypeError("Unsupported proxy option");
+  const { asset = "BTC", intervalMs = 3000, rateLimit = 60, fetcher } = options;
   const base = assetName(asset);
   bounded(intervalMs, 1000, 60000);
   bounded(rateLimit, 1, 10000);
   const tape = createTape({ fetcher: fetcher ?? (() => fetchTrades(base)) });
   const widget = readFileSync(new URL("./widget.js", import.meta.url), "utf8");
+  // Share the serialized matrix as well as the SDK poll between matching clients.
+  const frames = new Map<string, string>();
   let pending: Promise<void> | undefined;
   let expires = 0;
   let streams = 0;
@@ -56,6 +57,7 @@ export function createHeatmapHandler({
   let reset = Date.now() + 60000;
   function refresh() {
     if (!pending || Date.now() >= expires) {
+      frames.clear();
       expires = Infinity;
       pending = tape.poll().finally(() => {
         expires = Date.now() + intervalMs;
@@ -76,7 +78,7 @@ export function createHeatmapHandler({
     if (req.method !== "GET" && req.method !== "OPTIONS") return respond(res, 405, "GET only");
     if (
       Object.keys(req.headers).some((key) =>
-        /authorization|cookie|key|token|secret|signature|passphrase|transfer-encoding|content-length/i.test(
+        /auth|cookie|key|token|secret|signature|passphrase|password|credential|transfer-encoding|content-length/i.test(
           key,
         ),
       )
@@ -106,6 +108,7 @@ export function createHeatmapHandler({
         if (!allowed.includes(name) || q.getAll(name).length !== 1) throw new Error();
       if (!["light", "dark"].includes(theme) || !["0", "1"].includes(q.get("stream") ?? "0"))
         throw new Error();
+      if (!/^[1-9]\d{0,2}$/.test(q.get("buckets") ?? "30")) throw new Error();
       windowMs = parseWindow(window);
       bounded(buckets, 1, 120);
     } catch {
@@ -141,7 +144,12 @@ export function createHeatmapHandler({
       try {
         await refresh();
         if (res.destroyed) return;
-        const json = JSON.stringify({ ...tape.read({ windowMs, buckets }), asset: base });
+        const key = `${windowMs}:${buckets}`;
+        let json = frames.get(key);
+        if (!json) {
+          json = JSON.stringify({ ...tape.read({ windowMs, buckets }), asset: base });
+          if (frames.size < 16) frames.set(key, json);
+        }
         if (!stream) return respond(res, 200, json, "application/json");
         if (!res.write(`data: ${json}\n\n`)) {
           res.once("drain", schedule);
@@ -152,7 +160,8 @@ export function createHeatmapHandler({
       }
     }
     function schedule() {
-      timer = setTimeout(send, Math.max(100, expires - Date.now()));
+      if (!res.destroyed)
+        timer = setTimeout(send, Math.max(100, Math.min(intervalMs, expires - Date.now())));
     }
     void send();
   };

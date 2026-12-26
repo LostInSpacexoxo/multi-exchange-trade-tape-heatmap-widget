@@ -30,6 +30,7 @@ test("JSON and SSE share one poll even for concurrent windows", async (t) => {
   assert.equal(polls, 1);
 });
 test("rejects credentials, arbitrary options and bodies before polling", async (t) => {
+  assert.throws(() => createHeatmapHandler({ apiKey: "" }), /Unsupported/);
   const base = await listen(t, createHeatmapHandler({ fetcher: () => assert.fail() }));
   const url = `${base}/api/heatmap`;
   for (const suffix of [
@@ -37,13 +38,14 @@ test("rejects credentials, arbitrary options and bodies before polling", async (
     "?window=0",
     "?window=10s&window=1m",
     "?buckets=121",
+    "?buckets=0x10",
     "?stream=2",
     "?asset=BTC",
     "?api_key=",
   ]) {
     assert.equal((await fetch(url + suffix)).status, 400);
   }
-  for (const name of ["authorization", "x-api-key", "cookie", "api_key"]) {
+  for (const name of ["authorization", "x-api-key", "cookie", "api_key", "x-auth"]) {
     assert.equal((await fetch(url, { headers: { [name]: "" } })).status, 400);
   }
   assert.equal((await fetch(url, { method: "POST", body: "{}" })).status, 405);
