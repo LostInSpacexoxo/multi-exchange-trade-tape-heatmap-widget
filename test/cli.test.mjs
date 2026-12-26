@@ -3,14 +3,14 @@ import { execFile, spawn } from "node:child_process";
 import { once } from "node:events";
 import test from "node:test";
 import { promisify } from "node:util";
-import { fixtures, mockExchanges } from "./fixtures.mjs";
+import { mockExchanges } from "./fixtures.mjs";
 
 const args = ["--import", "./test/loopback.mjs", "dist/cli.js"];
 const run = async (...options) =>
   (await promisify(execFile)(process.execPath, [...args, ...options], { timeout: 15000 })).stdout;
 
 test("snapshot formats and bounded watch stream", async (t) => {
-  await mockExchanges(t, fixtures(Date.now() - 10000));
+  await mockExchanges(t);
   assert.match(await run("snapshot"), /Venue.*Buy.*Sell.*Delta.*CVD[\s\S]*Total/);
   for (const format of ["json", "ndjson"]) {
     const text = await run("snapshot", "--format", format, "--window", "30s");

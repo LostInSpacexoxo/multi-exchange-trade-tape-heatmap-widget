@@ -10,7 +10,19 @@ test("ten SDKs send public requests and normalize both taker sides", async (t) =
   const feeds = await fetchTrades();
   assert.equal(feeds.length, 10);
   assert.deepEqual(calls.map((c) => c.url.pathname).sort(), Object.keys(data).sort());
+  const symbols = {
+    "/api/v4/spot/trades": ["currency_pair", "BTC_USDT"],
+    "/api/v1/market/histories": ["symbol", "BTC-USDT"],
+    "/0/public/Trades": ["pair", "XBTUSD"],
+    "/market/history/trade": ["symbol", "btcusdt"],
+    "/api/v3/trades": ["symbol", "BTCUSDT"],
+    "/v5/market/recent-trade": ["symbol", "BTCUSDT"],
+    "/api/v5/market/trades": ["instId", "BTC-USDT"],
+    "/api/v3/market/fills": ["symbol", "BTCUSDT"],
+  };
   for (const { url, method, headers, body } of calls) {
+    const symbol = symbols[url.pathname];
+    if (symbol) assert.equal(url.searchParams.get(symbol[0]), symbol[1], url.pathname);
     assert.doesNotMatch(
       Object.keys(headers).join(" "),
       /authorization|api-?key|signature|passphrase/i,

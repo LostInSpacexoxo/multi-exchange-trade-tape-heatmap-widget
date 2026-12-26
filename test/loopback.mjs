@@ -1,6 +1,10 @@
 import { createRequire } from "node:module";
 import { Socket } from "node:net";
 import axios from "axios";
+import { timestamp } from "./fixtures.mjs";
+
+// Keep CLI snapshots aligned with the exchange fixtures, including across child processes.
+Date.now = () => timestamp + 1000;
 
 // Fail closed if an SDK switches transport or uses a nested dependency.
 const connect = Socket.prototype.connect;

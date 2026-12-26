@@ -89,3 +89,40 @@ test("widget and iframe assets validate page inputs without polling", async (t) 
   }
   assert.equal(polls, 0);
 });
+
+test("SSE refreshes after expiry and merges repeated trades", { timeout: 6000 }, async (t) => {
+  let polls = 0;
+  const base = await listen(
+    t,
+    createHeatmapHandler({
+      intervalMs: 1000,
+      fetcher: async () => {
+        polls++;
+        return [
+          {
+            venue: "binance",
+            market: "BTCUSDT",
+            trades: Array.from({ length: polls }, (_, id) => ({
+              id: String(id),
+              timestamp: Date.now(),
+              side: "buy",
+              notional: 20,
+              quantity: 2,
+              price: 10,
+            })),
+          },
+        ];
+      },
+    }),
+  );
+  const res = await fetch(`${base}/api/heatmap?stream=1&buckets=3`);
+  let buffer = "";
+  const values = [];
+  for await (const part of res.body.pipeThrough(new TextDecoderStream())) {
+    const frames = (buffer + part).split("\n\n");
+    buffer = frames.pop();
+    for (const frame of frames) values.push(JSON.parse(frame.slice(6)).aggregate.at(-1).cvd);
+    if (values.length >= 2) break;
+  }
+  assert.deepEqual(values, [20, 40]);
+});
